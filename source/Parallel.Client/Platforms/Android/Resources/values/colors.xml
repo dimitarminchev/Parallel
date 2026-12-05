@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Parallel brand: dark navy chrome, blue accent from the logo. -->
+    <color name="colorPrimary">#111827</color>
+    <color name="colorPrimaryDark">#111827</color>
+    <color name="colorAccent">#3355FF</color>
+</resources>

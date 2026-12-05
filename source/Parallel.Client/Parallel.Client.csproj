@@ -1,0 +1,63 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<!-- Windows desktop + Android phone. Platform code (camera, screen capture, audio) lives under
+		     Platforms/<platform> behind ICameraCapture / IScreenCapture / IAudioEngine. -->
+		<TargetFrameworks>net10.0-android</TargetFrameworks>
+		<TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net10.0-windows10.0.19041.0</TargetFrameworks>
+
+		<OutputType>Exe</OutputType>
+		<RootNamespace>Parallel.Client</RootNamespace>
+		<UseMaui>true</UseMaui>
+		<SingleProject>true</SingleProject>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<MauiXamlInflator>SourceGen</MauiXamlInflator>
+
+		<ApplicationTitle>Parallel</ApplicationTitle>
+		<ApplicationId>com.parallel.client</ApplicationId>
+		<ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+		<ApplicationVersion>1</ApplicationVersion>
+
+		<!-- Unpackaged: runs as a normal desktop exe (camera/mic follow Windows privacy settings for desktop apps). -->
+		<WindowsPackageType>None</WindowsPackageType>
+
+		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
+		<TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
+		<!-- Android 8.0+: notification channels for the screen-sharing foreground service. -->
+		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">26.0</SupportedOSPlatformVersion>
+		<!-- Release builds pick the Windows CPU with -p:WindowsRid=win-x64 or win-arm64. A command-line -r would also
+		     apply to the Android target during restore and fail. -->
+		<RuntimeIdentifier Condition="'$(WindowsRid)' != '' and $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">$(WindowsRid)</RuntimeIdentifier>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<!-- Windows icon: the Parallel logo on a transparent background. -->
+		<MauiIcon Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) != 'android'" Include="Resources\AppIcon\appicon.svg" />
+		<!-- Android launcher icon: the same logo, scaled into the adaptive-icon safe zone on white. -->
+		<MauiIcon Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'" Include="Resources\AppIcon\Android\appicon.svg" ForegroundFile="Resources\AppIcon\appicon.svg" ForegroundScale="0.62" Color="#FFFFFF" />
+		<!-- Native splash screen (used on Android/iOS/Mac). Windows has no native MAUI splash, so SplashPage shows the same logo. -->
+		<MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#FFFFFF" BaseSize="160,160" />
+		<MauiImage Include="Resources\Images\*" />
+		<MauiImage Update="Resources\Images\parallel_logo.svg" BaseSize="256,256" />
+		<MauiFont Include="Resources\Fonts\*" />
+		<MauiAsset Include="Resources\Raw\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
+		<PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.0" />
+		<PackageReference Include="SkiaSharp.Views.Maui.Controls" Version="4.159.0" />
+	</ItemGroup>
+
+	<!-- NAudio (WinMM) is the Windows audio backend; Android uses AudioRecord/AudioTrack. -->
+	<ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">
+		<PackageReference Include="NAudio" Version="3.3.0" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\Parallel.Shared\Parallel.Shared.csproj" />
+	</ItemGroup>
+
+</Project>

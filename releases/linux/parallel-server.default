@@ -1,0 +1,7 @@
+# Options for the Parallel server service (parallel-server.service).
+# After changing them: sudo systemctl restart parallel-server
+#
+#   --port      TCP port to listen on (default 5050)
+#   --bind      Local address to listen on (default 0.0.0.0 = all interfaces)
+#   --speakers  How many of the loudest people are heard at once in each room (default 4)
+PARALLEL_SERVER_ARGS="--port 5050 --speakers 4"

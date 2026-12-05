@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\source\Parallel.Shared\Parallel.Shared.csproj" />
+    <ProjectReference Include="..\source\Parallel.Server\Parallel.Server.csproj" />
+  </ItemGroup>
+
+  <!-- Client code with no MAUI dependency, compiled in directly: the client app targets Windows/Android MAUI,
+       which a plain net10.0 test project cannot reference. -->
+  <ItemGroup>
+    <Compile Include="..\source\Parallel.Client\Media\JpegCodec.cs" Link="ClientSource\Media\JpegCodec.cs" />
+    <Compile Include="..\source\Parallel.Client\Media\ScreenEncoder.cs" Link="ClientSource\Media\ScreenEncoder.cs" />
+    <Compile Include="..\source\Parallel.Client\Media\ScreenDecoder.cs" Link="ClientSource\Media\ScreenDecoder.cs" />
+    <Compile Include="..\source\Parallel.Client\Media\VideoSource.cs" Link="ClientSource\Media\VideoSource.cs" />
+    <Compile Include="..\source\Parallel.Client\Media\ParticipantMedia.cs" Link="ClientSource\Media\ParticipantMedia.cs" />
+    <Compile Include="..\source\Parallel.Client\Media\FrameDrawing.cs" Link="ClientSource\Media\FrameDrawing.cs" />
+    <Compile Include="..\source\Parallel.Client\Recording\AviWriter.cs" Link="ClientSource\Recording\AviWriter.cs" />
+    <Compile Include="..\source\Parallel.Client\Recording\MeetingRecorder.cs" Link="ClientSource\Recording\MeetingRecorder.cs" />
+    <Compile Include="..\source\Parallel.Client\Networking\ConferenceClient.cs" Link="ClientSource\Networking\ConferenceClient.cs" />
+    <Compile Include="..\source\Parallel.Client\Session\Participant.cs" Link="ClientSource\Session\Participant.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

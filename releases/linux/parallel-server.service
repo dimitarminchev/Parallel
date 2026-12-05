@@ -1,0 +1,25 @@
+[Unit]
+Description=Parallel video meeting server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Port and speaker settings: edit /etc/default/parallel-server, then: sudo systemctl restart parallel-server
+EnvironmentFile=-/etc/default/parallel-server
+ExecStart=/opt/parallel-server/Parallel.Server $PARALLEL_SERVER_ARGS
+Restart=on-failure
+RestartSec=3
+
+# Runs as a throwaway unprivileged user with a read-only view of the system.
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+Environment=DOTNET_NOLOGO=1
+Environment=DOTNET_gcServer=1
+
+[Install]
+WantedBy=multi-user.target

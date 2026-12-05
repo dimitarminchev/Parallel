@@ -1,0 +1,12 @@
+#!/bin/sh
+# Stop the server before its files are removed or replaced.
+set -e
+
+if [ -d /run/systemd/system ]; then
+    systemctl stop parallel-server.service >/dev/null 2>&1 || true
+    if [ "$1" = "remove" ]; then
+        systemctl disable parallel-server.service >/dev/null 2>&1 || true
+    fi
+fi
+
+exit 0

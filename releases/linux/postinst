@@ -1,0 +1,11 @@
+#!/bin/sh
+# Start the server now and at every boot (only on systems running systemd).
+set -e
+
+if [ "$1" = "configure" ] && [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    systemctl enable parallel-server.service >/dev/null 2>&1 || true
+    systemctl restart parallel-server.service >/dev/null 2>&1 || true
+fi
+
+exit 0
