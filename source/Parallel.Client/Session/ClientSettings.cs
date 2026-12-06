@@ -1,13 +1,13 @@
 namespace Parallel.Client.Session;
 
-/// <summary>User settings, persisted with MAUI Preferences.</summary>
+/// <summary>User settings, persisted with the app's <see cref="ClientPlatform.Settings"/> store.</summary>
 public sealed class ClientSettings
 {
     public string Host { get; set; } = "127.0.0.1";
     public int Port { get; set; } = 5050;
     public string Room { get; set; } = "team";
-    /// <summary>Windows: the login name. Android: the phone name (e.g. "Galaxy S25"), not the internal Linux user.</summary>
-    public string DisplayName { get; set; } = DeviceInfo.Platform == DevicePlatform.Android ? DeviceInfo.Current.Name : Environment.UserName;
+    /// <summary>Windows and Linux: the login name. Android: the phone name (e.g. "Galaxy S25"), not the internal Linux user.</summary>
+    public string DisplayName { get; set; } = ClientPlatform.DefaultDisplayName;
 
     public string? CameraDeviceId { get; set; }
     public int MicrophoneIndex { get; set; }
@@ -21,49 +21,51 @@ public sealed class ClientSettings
     public int ScreenFps { get; set; } = 30;
     public int ScreenQuality { get; set; } = 80;
 
-    public int RecordingHeight { get; set; } = DeviceInfo.Idiom == DeviceIdiom.Phone ? 720 : 1080;
-    public int RecordingFps { get; set; } = DeviceInfo.Idiom == DeviceIdiom.Phone ? 15 : 30;
+    public int RecordingHeight { get; set; } = ClientPlatform.IsPhone ? 720 : 1080;
+    public int RecordingFps { get; set; } = ClientPlatform.IsPhone ? 15 : 30;
     public string RecordingFolder { get; set; } = Capture.MediaPlatform.GetDefaultRecordingFolder();
 
     public int CameraWidth => CameraHeight * 16 / 9;
 
     public static ClientSettings Load()
     {
+        var store = ClientPlatform.Settings;
         var d = new ClientSettings();
         return new ClientSettings
         {
-            Host = Preferences.Get(nameof(Host), d.Host),
-            Port = Preferences.Get(nameof(Port), d.Port),
-            Room = Preferences.Get(nameof(Room), d.Room),
-            DisplayName = Preferences.Get(nameof(DisplayName), d.DisplayName),
-            CameraDeviceId = Preferences.Get(nameof(CameraDeviceId), (string?)null),
-            MicrophoneIndex = Preferences.Get(nameof(MicrophoneIndex), d.MicrophoneIndex),
-            CameraHeight = Preferences.Get(nameof(CameraHeight), d.CameraHeight),
-            CameraFps = Preferences.Get(nameof(CameraFps), d.CameraFps),
-            CameraQuality = Preferences.Get(nameof(CameraQuality), d.CameraQuality),
-            ScreenFps = Preferences.Get(nameof(ScreenFps), d.ScreenFps),
-            ScreenQuality = Preferences.Get(nameof(ScreenQuality), d.ScreenQuality),
-            RecordingHeight = Preferences.Get(nameof(RecordingHeight), d.RecordingHeight),
-            RecordingFps = Preferences.Get(nameof(RecordingFps), d.RecordingFps),
-            RecordingFolder = Preferences.Get(nameof(RecordingFolder), d.RecordingFolder),
+            Host = store.Get(nameof(Host), d.Host),
+            Port = store.Get(nameof(Port), d.Port),
+            Room = store.Get(nameof(Room), d.Room),
+            DisplayName = store.Get(nameof(DisplayName), d.DisplayName),
+            CameraDeviceId = store.Get(nameof(CameraDeviceId), (string?)null),
+            MicrophoneIndex = store.Get(nameof(MicrophoneIndex), d.MicrophoneIndex),
+            CameraHeight = store.Get(nameof(CameraHeight), d.CameraHeight),
+            CameraFps = store.Get(nameof(CameraFps), d.CameraFps),
+            CameraQuality = store.Get(nameof(CameraQuality), d.CameraQuality),
+            ScreenFps = store.Get(nameof(ScreenFps), d.ScreenFps),
+            ScreenQuality = store.Get(nameof(ScreenQuality), d.ScreenQuality),
+            RecordingHeight = store.Get(nameof(RecordingHeight), d.RecordingHeight),
+            RecordingFps = store.Get(nameof(RecordingFps), d.RecordingFps),
+            RecordingFolder = store.Get(nameof(RecordingFolder), d.RecordingFolder),
         };
     }
 
     public void Save()
     {
-        Preferences.Set(nameof(Host), Host);
-        Preferences.Set(nameof(Port), Port);
-        Preferences.Set(nameof(Room), Room);
-        Preferences.Set(nameof(DisplayName), DisplayName);
-        Preferences.Set(nameof(CameraDeviceId), CameraDeviceId);
-        Preferences.Set(nameof(MicrophoneIndex), MicrophoneIndex);
-        Preferences.Set(nameof(CameraHeight), CameraHeight);
-        Preferences.Set(nameof(CameraFps), CameraFps);
-        Preferences.Set(nameof(CameraQuality), CameraQuality);
-        Preferences.Set(nameof(ScreenFps), ScreenFps);
-        Preferences.Set(nameof(ScreenQuality), ScreenQuality);
-        Preferences.Set(nameof(RecordingHeight), RecordingHeight);
-        Preferences.Set(nameof(RecordingFps), RecordingFps);
-        Preferences.Set(nameof(RecordingFolder), RecordingFolder);
+        var store = ClientPlatform.Settings;
+        store.Set(nameof(Host), Host);
+        store.Set(nameof(Port), Port);
+        store.Set(nameof(Room), Room);
+        store.Set(nameof(DisplayName), DisplayName);
+        store.Set(nameof(CameraDeviceId), CameraDeviceId);
+        store.Set(nameof(MicrophoneIndex), MicrophoneIndex);
+        store.Set(nameof(CameraHeight), CameraHeight);
+        store.Set(nameof(CameraFps), CameraFps);
+        store.Set(nameof(CameraQuality), CameraQuality);
+        store.Set(nameof(ScreenFps), ScreenFps);
+        store.Set(nameof(ScreenQuality), ScreenQuality);
+        store.Set(nameof(RecordingHeight), RecordingHeight);
+        store.Set(nameof(RecordingFps), RecordingFps);
+        store.Set(nameof(RecordingFolder), RecordingFolder);
     }
 }

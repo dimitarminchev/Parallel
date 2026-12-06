@@ -34,6 +34,8 @@
     <Compile Include="..\source\Parallel.Client\Recording\MeetingRecorder.cs" Link="ClientSource\Recording\MeetingRecorder.cs" />
     <Compile Include="..\source\Parallel.Client\Networking\ConferenceClient.cs" Link="ClientSource\Networking\ConferenceClient.cs" />
     <Compile Include="..\source\Parallel.Client\Session\Participant.cs" Link="ClientSource\Session\Participant.cs" />
+    <Compile Include="..\source\Parallel.Client\Session\ClientPlatform.cs" Link="ClientSource\Session\ClientPlatform.cs" />
+    <Compile Include="..\source\Parallel.Client.Linux\Platform\JsonSettingsStore.cs" Link="ClientSource\Linux\JsonSettingsStore.cs" />
   </ItemGroup>
 
   <ItemGroup>

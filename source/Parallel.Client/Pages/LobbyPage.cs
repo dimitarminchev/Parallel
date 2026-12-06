@@ -191,7 +191,7 @@ public sealed class LobbyPage : ContentPage
         _busy.IsVisible = _busy.IsRunning = true;
         try
         {
-            var session = await MeetingSession.JoinAsync(_settings, Dispatcher, CancellationToken.None);
+            var session = await MeetingSession.JoinAsync(_settings, new MauiUiDispatcher(Dispatcher), CancellationToken.None);
             await Navigation.PushAsync(new MeetingPage(session));
         }
         catch (Exception ex)

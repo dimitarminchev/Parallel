@@ -1,13 +1,13 @@
 # Tests
 
-`Parallel.Tests` is one xUnit project (.NET 10). It has 165 tests in four folders: one for each project and one for the builds.
+`Parallel.Tests` is one xUnit project (.NET 10). It has 182 tests in four folders: one for each project and one for the builds.
 
 ```
 tests/
 ├── Parallel.Tests.csproj   the test project (also compiles in the MAUI-free client files, see below)
 ├── Shared/                 ProtocolTests, MessagesTests, PacketTests, NetworkingTests
 ├── Server/                 ServerOptionsTests, RoomRelayTests, ServerIntegrationTests
-├── Client/                 ConferenceClientTests, ClientModelTests, MediaPipelineTests, MediaTests
+├── Client/                 ConferenceClientTests, ClientModelTests, MediaPipelineTests, MediaTests, SettingsStoreTests
 ├── Builds/                 ProjectStructureTests, ReleasePackageTests
 ├── Infrastructure/         TestServer.cs: shared helpers
 ├── readme.md               this file
@@ -18,8 +18,8 @@ tests/
 |---|---:|---|
 | [Shared/](Shared) | 51 | `Parallel.Shared`: packet header and body encoding, every message type, media codecs, reassembling a stream from small pieces, the prioritized send queue |
 | [Server/](Server) | 38 | `Parallel.Server`: command-line options, handshake checks, how a room relays chat, media state, camera/screen/audio and active speakers, room and traffic counters |
-| [Client/](Client) | 35 | `Parallel.Client`: the network client against a real server, the participant and chat models, video frame hand-off, camera/screen decoding, tile layout and drawing, meeting recording to AVI |
-| [Builds/](Builds) | 41 | The solution and [releases/](../releases): projects, linked files, icons, the `releases/windows` and `releases/linux` installer sources, and every package's name, checksum and contents |
+| [Client/](Client) | 41 | `Parallel.Client`: the network client against a real server, the participant and chat models, video frame hand-off, camera/screen decoding, tile layout and drawing, meeting recording to AVI, the settings stores (including the Linux client's JSON file) |
+| [Builds/](Builds) | 52 | The solution and [releases/](../releases): projects, linked files, icons, the `releases/windows` and `releases/linux` installer sources, and every package's name, checksum and contents |
 | [Infrastructure/](Infrastructure) | – | Helpers: an in-process server on a free port, a raw protocol client, `Eventually` (waits for a condition), and `Repo` (finds the repository root) |
 
 ## Running
@@ -46,15 +46,15 @@ The tests run in about 3 seconds. They need no network access beyond `127.0.0.1`
 - **Client**: the app is a MAUI project for Windows and Android, which a plain `net10.0` test project cannot reference. So [Parallel.Tests.csproj](Parallel.Tests.csproj) compiles in the client files that do not use MAUI: networking, session models, media and recording. A test in `Builds/` makes sure those files never start using MAUI. The UI pages, capture and audio devices are platform code and are not unit tested.
 - **Builds** read files from the repository. They do not run the build.
   - `ProjectStructureTests` checks:
-    - the solution lists exactly Shared, Server, Client and Tests
-    - every icon the client uses has a valid SVG
+    - the solution lists exactly Shared, Server, Client, Client.Linux and Tests
+    - every icon either client uses has a valid SVG, and the Linux client's linked shared files exist and do not use MAUI
     - the Android signing keys are git-ignored
     - the Linux installer scripts use LF line endings
     - the server accepts the systemd service's default arguments
   - `ReleasePackageTests` reads the packages in `releases/` for the version in `Parallel.Client.csproj`:
     - `SHA256SUMS.txt` matches every file
     - Windows installers: valid self-extracting executables
-    - `.deb`: valid ar/tar layout, root ownership, file modes, symlink, systemd unit, conffiles, md5sums, and an ELF binary for the right processor
+    - `.deb`: valid ar/tar layout, root ownership, file modes, symlink, systemd unit or desktop entry, dependencies, conffiles, md5sums, and an ELF binary for the right processor (server and client packages)
     - `.apk`: has the manifest, dex code and SkiaSharp native libraries, and is signed with the v2+ scheme
 
 ## When a Builds test fails

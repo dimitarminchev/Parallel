@@ -29,12 +29,15 @@ public partial class ReleasePackageTests
         var data = new TheoryData<string>();
         foreach (var arch in new[] { "x64", "arm64" })
         {
-            data.Add($"parallel-client-{Version}-windows-{arch}.exe");
-            data.Add($"parallel-server-{Version}-windows-{arch}.exe");
+            data.Add($"parallel-windows-client-{Version}-{arch}.exe");
+            data.Add($"parallel-windows-server-{Version}-{arch}.exe");
         }
-        data.Add($"parallel-server-{Version}-linux-amd64.deb");
-        data.Add($"parallel-server-{Version}-linux-arm64.deb");
-        data.Add($"parallel-client-{Version}-android.apk");
+        foreach (var arch in new[] { "amd64", "arm64" })
+        {
+            data.Add($"parallel-linux-client-{Version}-{arch}.deb");
+            data.Add($"parallel-linux-server-{Version}-{arch}.deb");
+        }
+        data.Add($"parallel-android-client-{Version}.apk");
         return data;
     }
 
@@ -43,7 +46,7 @@ public partial class ReleasePackageTests
     public void Package_exists_for_the_current_version(string name) =>
         Assert.True(File.Exists(Path.Combine(Releases, name)), $"{name} is missing: run releases/build-releases.ps1");
 
-    [GeneratedRegex(@"^parallel-(client|server)-\d+(\.\d+)+-(windows-(x64|arm64)\.exe|linux-(amd64|arm64)\.deb|android\.apk)$")]
+    [GeneratedRegex(@"^parallel-(windows-(client|server)-\d+(\.\d+)+-(x64|arm64)\.exe|linux-(client|server)-\d+(\.\d+)+-(amd64|arm64)\.deb|android-client-\d+(\.\d+)+\.apk)$")]
     private static partial Regex PackageName();
 
     [Fact]
@@ -86,7 +89,7 @@ public partial class ReleasePackageTests
     [InlineData("server", "arm64")]
     public void Windows_installer_is_a_self_extracting_executable(string app, string arch)
     {
-        var bytes = File.ReadAllBytes(Path.Combine(Releases, $"parallel-{app}-{Version}-windows-{arch}.exe"));
+        var bytes = File.ReadAllBytes(Path.Combine(Releases, $"parallel-windows-{app}-{Version}-{arch}.exe"));
         Assert.Equal("MZ", Encoding.ASCII.GetString(bytes, 0, 2));
         int pe = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(0x3C));
         Assert.Equal("PE\0\0", Encoding.ASCII.GetString(bytes, pe, 4));
@@ -131,9 +134,9 @@ public partial class ReleasePackageTests
         return files;
     }
 
-    private static (List<ArMember> Ar, Dictionary<string, TarFile> Control, Dictionary<string, TarFile> Data) OpenDeb(string arch)
+    private static (List<ArMember> Ar, Dictionary<string, TarFile> Control, Dictionary<string, TarFile> Data) OpenDeb(string app, string arch)
     {
-        var ar = ReadAr(File.ReadAllBytes(Path.Combine(Releases, $"parallel-server-{Version}-linux-{arch}.deb")));
+        var ar = ReadAr(File.ReadAllBytes(Path.Combine(Releases, $"parallel-linux-{app}-{Version}-{arch}.deb")));
         return (ar, ReadTarGz(ar.Single(m => m.Name == "control.tar.gz").Data), ReadTarGz(ar.Single(m => m.Name == "data.tar.gz").Data));
     }
 
@@ -142,7 +145,7 @@ public partial class ReleasePackageTests
     [InlineData("arm64", 0xB7)]   // EM_AARCH64
     public void Debian_package_is_well_formed(string arch, int elfMachine)
     {
-        var (ar, control, data) = OpenDeb(arch);
+        var (ar, control, data) = OpenDeb("server", arch);
 
         Assert.Equal(["debian-binary", "control.tar.gz", "data.tar.gz"], ar.Select(m => m.Name));
         Assert.Equal("2.0\n", Encoding.ASCII.GetString(ar[0].Data));
@@ -169,7 +172,7 @@ public partial class ReleasePackageTests
     [InlineData("arm64")]
     public void Debian_control_files_describe_the_package(string arch)
     {
-        var (_, control, data) = OpenDeb(arch);
+        var (_, control, data) = OpenDeb("server", arch);
         string text = Encoding.UTF8.GetString(control["control"].Data);
         var fields = text.Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .Where(l => !l.StartsWith(' ')).Select(l => l.Split(": ", 2)).ToDictionary(p => p[0], p => p[1]);
@@ -199,12 +202,64 @@ public partial class ReleasePackageTests
             Assert.Equal(md5[name], Convert.ToHexStringLower(MD5.HashData(file.Data)));
     }
 
+    // ---------- Linux client packages ----------
+
+    [Theory]
+    [InlineData("amd64", 0x3E)]
+    [InlineData("arm64", 0xB7)]
+    public void Linux_client_package_is_well_formed(string arch, int elfMachine)
+    {
+        var (ar, control, data) = OpenDeb("client", arch);
+
+        Assert.Equal(["debian-binary", "control.tar.gz", "data.tar.gz"], ar.Select(m => m.Name));
+        foreach (var f in control.Values.Concat(data.Values))
+            Assert.True(f.Uid == 0 && f.Gid == 0, $"{f.Name} must be owned by root");
+
+        var client = data["opt/parallel-client/Parallel.Client"];
+        Assert.Equal((UnixFileMode)Convert.ToInt32("755", 8), client.Mode);
+        Assert.Equal("\x7F" + "ELF", Encoding.ASCII.GetString(client.Data, 0, 4));
+        Assert.Equal(elfMachine, BinaryPrimitives.ReadUInt16LittleEndian(client.Data.AsSpan(18)));
+        Assert.True(data.ContainsKey("opt/parallel-client/libSkiaSharp.so"), "the client carries its native renderer");
+
+        var link = data["usr/bin/parallel-client"];
+        Assert.Equal(TarEntryType.SymbolicLink, link.Type);
+        Assert.Equal("/opt/parallel-client/Parallel.Client", link.LinkName);
+
+        Assert.Equal(File.ReadAllText(Repo.Path("releases", "linux", "parallel-client.desktop")),
+            Encoding.UTF8.GetString(data["usr/share/applications/parallel-client.desktop"].Data));
+        Assert.True(data.ContainsKey("usr/share/icons/hicolor/scalable/apps/parallel-client.svg"));
+    }
+
+    [Theory]
+    [InlineData("amd64")]
+    [InlineData("arm64")]
+    public void Linux_client_control_file_lists_the_media_dependencies(string arch)
+    {
+        var (_, control, data) = OpenDeb("client", arch);
+        var fields = Encoding.UTF8.GetString(control["control"].Data).Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Where(l => !l.StartsWith(' ')).Select(l => l.Split(": ", 2)).ToDictionary(p => p[0], p => p[1]);
+
+        Assert.Equal("parallel-client", fields["Package"]);
+        Assert.Equal(Version, fields["Version"]);
+        Assert.Equal(arch, fields["Architecture"]);
+        foreach (var dependency in new[] { "libc6", "libx11-6", "libpulse0", "libgstreamer1.0-0", "gstreamer1.0-pipewire" })
+            Assert.Contains(dependency, fields["Depends"]);
+        Assert.Contains("xdg-desktop-portal", fields["Recommends"]);
+
+        var md5 = Encoding.ASCII.GetString(control["md5sums"].Data).Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(l => l.Split("  ", 2)).ToDictionary(p => p[1], p => p[0]);
+        var regular = data.Where(kv => kv.Value.Type == TarEntryType.RegularFile).ToList();
+        Assert.Equal(regular.Select(kv => kv.Key).Order(), md5.Keys.Order());
+        foreach (var (name, file) in regular)
+            Assert.Equal(md5[name], Convert.ToHexStringLower(MD5.HashData(file.Data)));
+    }
+
     // ---------- Android package ----------
 
     [Fact]
     public void Android_package_is_a_signed_apk()
     {
-        string path = Path.Combine(Releases, $"parallel-client-{Version}-android.apk");
+        string path = Path.Combine(Releases, $"parallel-android-client-{Version}.apk");
         using (var zip = ZipFile.OpenRead(path))
         {
             var names = zip.Entries.Select(e => e.FullName).ToList();

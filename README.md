@@ -1,14 +1,16 @@
-# <img align="left" width="36" height="36" src="images/logo.png" hspace="6" /> Parallel
+# <img align="left" width="36" height="36" src="images/logo.png" hspace="3" /> Parallel
 
-**Parallel** is a free, open-source, self-hosted video conferencing platform for Windows, Linux, macOS and Android. It's built with **.NET 10** and uses a **TCP client/server socket** protocol, with no third-party media servers or cloud services.
+**Parallel** is a free, open-source, self-hosted video conferencing platform.
+It's built with .NET 10 and uses a TCP client/server socket protocol, 
+with no third-party media servers or cloud services.
 
-![windows](images/windows.png)
+![Parallel](images/parallel.png)
 
 | Feature | How it works |
 |---|---|
 | Screen sharing, high resolution and fps | Captures the monitor at native resolution, at 15, 30 or 60 fps. The screen is split into 128×128 tiles and only changed tiles are JPEG-encoded, in parallel. A static screen costs almost nothing, and the cursor is included. |
 | Meeting recording | Records the mixed audio of everyone, including your own mic, plus a composed 1080p/720p layout (the presenter's screen with speakers, or the participant grid). Output is MJPEG + PCM `.avi` files that play in VLC, Movies & TV and ffmpeg. |
-| Camera | Uses Windows MediaCapture or Android Camera2 (front/back) and lets you pick a device. Video is sent at 360p to 1080p. |
+| Camera | Uses Windows MediaCapture, Android Camera2 (front/back) or V4L2 through GStreamer on Linux, and lets you pick a device. Video is sent at 360p to 1080p. |
 | Unlimited participants | The server works as a *selective forwarding unit*. Each client receives camera video only for the tiles it shows (paged, 9 per page). Audio is forwarded only from the N loudest speakers. Every queue is bounded. Per-client bandwidth therefore stays flat as the room grows. |
 | Unlimited time | There are no session limits, only a keep-alive. A recording rolls over to `_part002.avi`, `_part003.avi` and so on before 1 GB, so it can run indefinitely. |
 | Also included | Microphone audio, active-speaker highlighting, chat, a "recording in progress" banner shown to everyone, and live stats (RTT, resolution, Mbit/s). |
@@ -16,11 +18,12 @@
 ## Repository layout
 
 ```
-Parallel.sln          The solution: the three projects in source/ and the test project
+Parallel.sln          The solution: the four projects in source/ and the test project
 source/               Source code (see source/readme.md)
 ├── Parallel.Shared   Wire protocol, packet framing, pooled ref-counted buffers, priority send queue
 ├── Parallel.Server   Console TCP server: rooms, SFU forwarding, active-speaker selection
-└── Parallel.Client   .NET MAUI app (Windows + Android): UI, codecs, recording; platform capture/audio under Platforms/
+├── Parallel.Client   .NET MAUI app (Windows + Android): UI, codecs, recording; platform capture/audio under Platforms/
+└── Parallel.Client.Linux  Avalonia desktop app for Ubuntu: same session/media code, Linux capture/audio (PulseAudio, GStreamer, X11, portal)
 tests/                xUnit tests for Shared, Server, Client and the release packages (see tests/readme.md)
 releases/             Ready-to-install packages for Windows, Ubuntu and Android, and the script that builds them (see releases/readme.md)
 images/               Logo and screenshot used by this readme
@@ -29,7 +32,7 @@ images/               Logo and screenshot used by this readme
 ## Install
 
 To use Parallel without building it, take the packages from [releases/](releases): Windows installers (x64 and
-ARM64) for the client and the server, `.deb` server packages for Ubuntu (amd64 and arm64) and an Android `.apk`.
+ARM64) for the client and the server, `.deb` client and server packages for Ubuntu (amd64 and arm64) and an Android `.apk`.
 [releases/readme.md](releases/readme.md) explains how to install each one.
 
 ## Run it from source
@@ -55,6 +58,32 @@ In the client, enter the server address and a room name and click **Join meeting
 same room name is in the same meeting. Remote clients need TCP port 5050 open in the server's firewall.
 
 Recordings are saved to `Videos\Parallel Recordings`.
+
+## Ubuntu Linux client
+
+MAUI has no Linux target, so the Linux client is a separate [Avalonia](https://avaloniaui.net) app,
+[source/Parallel.Client.Linux](source/Parallel.Client.Linux). It compiles in the same session, networking, media
+and recording code as the MAUI client and adds Linux capture and audio. It runs on Ubuntu 22.04 or newer,
+on X11 or Wayland.
+
+```bash
+sudo apt install ./parallel-linux-client-1.0-amd64.deb     # or the arm64 package
+parallel-client                                             # or "Parallel" in the app menu
+```
+
+From source (any OS with the .NET 10 SDK; run it on Linux):
+
+```bash
+dotnet publish source/Parallel.Client.Linux -c Release -r linux-x64 --self-contained -o out/client
+./out/client/Parallel.Client
+```
+
+- Microphone and speakers: PulseAudio (or PipeWire's PulseAudio service, the Ubuntu default).
+- Camera: any V4L2 webcam, read through GStreamer.
+- Screen sharing: X11 reads the monitor directly (MIT-SHM). On Wayland, the system's screen-sharing dialog
+  asks what to share (xdg-desktop-portal and PipeWire).
+- Settings: `~/.config/parallel/settings.json`. Recordings: `~/Videos/Parallel Recordings`.
+- `PARALLEL_DEBUG=1 parallel-client` prints diagnostics to the terminal.
 
 ## Android
 
@@ -138,8 +167,8 @@ any length of meeting.
   bandwidth about tenfold.
 - **Capture.** Screen capture uses GDI BitBlt. Windows.Graphics.Capture (GPU) would lower CPU use at
   4K/60 and supports per-window capture.
-- **Platforms.** The client targets Windows and Android. Capture and audio are behind `ICameraCapture`,
+- **Platforms.** The clients target Windows, Android and Linux. Capture and audio are behind `ICameraCapture`,
   `IScreenCapture` and `IAudioEngine` (wired up in `MediaPlatform`), so iOS and macOS implementations can
-  be added under `Platforms/`.
+  be added under `Platforms/`. The Linux client keeps its own UI in Avalonia.
 - **Android.** JPEG encoding of the camera runs on the CPU. On older phones, lower the camera quality in the
   lobby. MediaCodec H.264 would remove most of that load.

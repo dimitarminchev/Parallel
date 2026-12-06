@@ -2,20 +2,22 @@
 <#
 .SYNOPSIS
     Builds every Parallel release package into this folder (releases), with no subfolders:
-      parallel-client-<ver>-windows-x64.exe      Windows client installer, x64 (self-contained)
-      parallel-client-<ver>-windows-arm64.exe    Windows client installer, ARM64 (self-contained)
-      parallel-server-<ver>-windows-x64.exe      Windows server installer, x64 (self-contained)
-      parallel-server-<ver>-windows-arm64.exe    Windows server installer, ARM64 (self-contained)
-      parallel-server-<ver>-linux-amd64.deb            Ubuntu/Debian server package, x86-64
-      parallel-server-<ver>-linux-arm64.deb            Ubuntu/Debian server package, ARM64
-      parallel-client-<ver>-android.apk                Android client
+      parallel-windows-client-<ver>-x64.exe      Windows client installer, x64 (self-contained)
+      parallel-windows-client-<ver>-arm64.exe    Windows client installer, ARM64 (self-contained)
+      parallel-windows-server-<ver>-x64.exe      Windows server installer, x64 (self-contained)
+      parallel-windows-server-<ver>-arm64.exe    Windows server installer, ARM64 (self-contained)
+      parallel-linux-client-<ver>-amd64.deb            Ubuntu/Debian client package, x86-64
+      parallel-linux-client-<ver>-arm64.deb            Ubuntu/Debian client package, ARM64
+      parallel-linux-server-<ver>-amd64.deb            Ubuntu/Debian server package, x86-64
+      parallel-linux-server-<ver>-arm64.deb            Ubuntu/Debian server package, ARM64
+      parallel-android-client-<ver>.apk                Android client
       SHA256SUMS.txt                                   checksums of all packages
 .NOTES
     Needs: PowerShell 7.4+, the .NET 10 SDK with the maui-windows and android workloads, Windows (for IExpress),
     and android\keystore.properties + the keystore it names (see readme.md in this folder).
-    Installer sources: windows\ (Setup scripts), linux\ (systemd unit, default options,
-    maintainer scripts) and android\ (APK signing key). The .deb files are written directly
-    (no Linux tools needed).
+    Installer sources: windows\ (Setup scripts), linux\ (systemd unit, default options and
+    maintainer scripts of the server; the client's .desktop entry) and android\ (APK signing key).
+    The .deb files are written directly (no Linux tools needed).
 #>
 param([string]$Version)
 
@@ -59,7 +61,7 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 
 $windowsArchs = 'x64', 'arm64'
 $linuxArchs = @(@{ Rid = 'linux-x64'; Deb = 'amd64' }, @{ Rid = 'linux-arm64'; Deb = 'arm64' })
-$step = 0; $steps = 2 * $windowsArchs.Count + $linuxArchs.Count + 1
+$step = 0; $steps = 2 * $windowsArchs.Count + 2 * $linuxArchs.Count + 1
 
 foreach ($arch in $windowsArchs) {
     Write-Host "$((++$step))/$steps Windows server $arch (self-contained single exe)"
@@ -78,6 +80,11 @@ foreach ($linux in $linuxArchs) {
     # service can run from a read-only /opt. Invariant globalization drops the libicu dependency.
     Invoke-Dotnet publish source/Parallel.Server -c Release -r $linux.Rid --self-contained true `
         '-p:PublishSingleFile=true' '-p:InvariantGlobalization=true' '-p:DebugType=none' -o "$stage\server-$($linux.Rid)"
+
+    Write-Host "$((++$step))/$steps Linux client $($linux.Rid) (self-contained)"
+    # A plain folder (not single-file): the .NET runtime, Avalonia and Skia libraries go to /opt/parallel-client.
+    Invoke-Dotnet publish source/Parallel.Client.Linux -c Release -r $linux.Rid --self-contained true `
+        "-p:Version=$Version" '-p:DebugType=none' -o "$stage\client-$($linux.Rid)"
 }
 
 Write-Host "$((++$step))/$steps Android client APK"
@@ -194,67 +201,123 @@ function New-ArArchive([string]$Path, [object[]]$Members) {
     finally { $out.Dispose() }
 }
 
-function New-ServerDeb([string]$PublishDir, [string]$DebArch, [string]$DebPath) {
-    $app = '/opt/parallel-server'
+<#
+  One Debian package. $Spec: Package, DebArch, DebPath, PublishDir (installed to AppDir), AppDir ('/opt/<package>'),
+  Executables (file names in PublishDir that get mode 0755), Links (@{ Path = 'usr/bin/x'; Target = '/opt/...' }),
+  Extras (@{ Path = 'etc/...'; Bytes = ... }), Fields (control fields after Installed-Size, as text),
+  Description (text, continuation lines start with a space), ConfFiles, Scripts (maintainer scripts in linux\).
+#>
+function New-Deb([hashtable]$Spec) {
     $dirMode = 0x1ED; $fileMode = 0x1A4; $linkMode = 0x1FF   # 0755, 0644, 0777
-    $dirs = './', './etc/', './etc/default/', './opt/', './opt/parallel-server/', './usr/', './usr/bin/',
-            './usr/lib/', './usr/lib/systemd/', './usr/lib/systemd/system/'
-    $entries = [Collections.Generic.List[object]]::new()
-    foreach ($d in $dirs) { $entries.Add(@{ Name = $d; Type = 'Dir'; Mode = $dirMode }) }
-
+    $app = $Spec.AppDir
+    $files = [Collections.Generic.List[object]]::new()
     $md5 = [Text.StringBuilder]::new()
     $installedBytes = 0L
-    foreach ($file in Get-ChildItem $PublishDir -File | Sort-Object Name) {
-        $mode = if ($file.Name -eq 'Parallel.Server') { $dirMode } else { $fileMode }
-        $entries.Add(@{ Name = ".$app/$($file.Name)"; Type = 'File'; Mode = $mode; Source = $file.FullName })
+
+    foreach ($file in Get-ChildItem $Spec.PublishDir -File | Sort-Object Name) {
+        $mode = if ($file.Name -in $Spec.Executables) { $dirMode } else { $fileMode }
+        $files.Add(@{ Name = ".$app/$($file.Name)"; Type = 'File'; Mode = $mode; Source = $file.FullName })
         [void]$md5.Append("$((Get-FileHash $file.FullName -Algorithm MD5).Hash.ToLowerInvariant())  $($app.TrimStart('/'))/$($file.Name)`n")
         $installedBytes += $file.Length
     }
-    $entries.Add(@{ Name = './usr/bin/parallel-server'; Type = 'Link'; Mode = $linkMode; Target = "$app/Parallel.Server" })
-
-    foreach ($extra in @(
-        @{ Path = 'etc/default/parallel-server'; Source = "$releases\linux\parallel-server.default" },
-        @{ Path = 'usr/lib/systemd/system/parallel-server.service'; Source = "$releases\linux\parallel-server.service" })) {
-        $bytes = ConvertTo-LfBytes $extra.Source
-        $entries.Add(@{ Name = "./$($extra.Path)"; Type = 'File'; Mode = $fileMode; Bytes = $bytes })
-        [void]$md5.Append("$([Convert]::ToHexString([Security.Cryptography.MD5]::HashData($bytes)).ToLowerInvariant())  $($extra.Path)`n")
-        $installedBytes += $bytes.Length
+    foreach ($link in $Spec.Links) { $files.Add(@{ Name = "./$($link.Path)"; Type = 'Link'; Mode = $linkMode; Target = $link.Target }) }
+    foreach ($extra in $Spec.Extras) {
+        $files.Add(@{ Name = "./$($extra.Path)"; Type = 'File'; Mode = $fileMode; Bytes = $extra.Bytes })
+        [void]$md5.Append("$([Convert]::ToHexString([Security.Cryptography.MD5]::HashData($extra.Bytes)).ToLowerInvariant())  $($extra.Path)`n")
+        $installedBytes += $extra.Bytes.Length
     }
 
+    # Every parent directory, root first, so tar creates them with root ownership and mode 0755.
+    $dirs = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
+    [void]$dirs.Add('./')
+    foreach ($f in $files) {
+        $parts = $f.Name.TrimStart('.', '/').Split('/')
+        for ($i = 1; $i -lt $parts.Length; $i++) { [void]$dirs.Add('./' + (($parts[0..($i - 1)]) -join '/') + '/') }
+    }
+    $entries = [Collections.Generic.List[object]]::new()
+    foreach ($d in $dirs) { $entries.Add(@{ Name = $d; Type = 'Dir'; Mode = $dirMode }) }
+    $entries.AddRange($files)
+
     $control = (@"
-Package: parallel-server
+Package: $($Spec.Package)
 Version: $Version
-Architecture: $DebArch
+Architecture: $($Spec.DebArch)
 Maintainer: Parallel <noreply@parallel.invalid>
 Installed-Size: $([Math]::Ceiling($installedBytes / 1KB))
-Depends: libc6 (>= 2.27), libgcc-s1 | libgcc1, libstdc++6
-Section: net
-Priority: optional
-Description: Parallel video meeting server
- Self-hosted conference server for the Parallel video meeting apps
- (Windows and Android clients). Clients connect over TCP, port 5050 by
- default. Installs the systemd service parallel-server, which starts
- automatically; options are in /etc/default/parallel-server.
+$($Spec.Fields.Trim())
+Description: $($Spec.Description.Trim())
 
 "@) -replace "`r`n", "`n"
     $utf8 = [Text.UTF8Encoding]::new($false)
-    $controlTar = New-TarGz @(
-        @{ Name = './'; Type = 'Dir'; Mode = $dirMode }
-        @{ Name = './control'; Type = 'File'; Mode = $fileMode; Bytes = $utf8.GetBytes($control) }
-        @{ Name = './conffiles'; Type = 'File'; Mode = $fileMode; Bytes = $utf8.GetBytes("/etc/default/parallel-server`n") }
-        @{ Name = './md5sums'; Type = 'File'; Mode = $fileMode; Bytes = $utf8.GetBytes($md5.ToString()) }
-        @{ Name = './postinst'; Type = 'File'; Mode = $dirMode; Bytes = (ConvertTo-LfBytes "$releases\linux\postinst") }
-        @{ Name = './prerm'; Type = 'File'; Mode = $dirMode; Bytes = (ConvertTo-LfBytes "$releases\linux\prerm") }
-        @{ Name = './postrm'; Type = 'File'; Mode = $dirMode; Bytes = (ConvertTo-LfBytes "$releases\linux\postrm") }
-    )
-    $dataTar = New-TarGz $entries.ToArray()
-    New-ArArchive $DebPath @(
+    $controlEntries = [Collections.Generic.List[object]]::new()
+    $controlEntries.Add(@{ Name = './'; Type = 'Dir'; Mode = $dirMode })
+    $controlEntries.Add(@{ Name = './control'; Type = 'File'; Mode = $fileMode; Bytes = $utf8.GetBytes($control) })
+    if ($Spec.ConfFiles) {
+        $controlEntries.Add(@{ Name = './conffiles'; Type = 'File'; Mode = $fileMode; Bytes = $utf8.GetBytes((($Spec.ConfFiles | ForEach-Object { "$_`n" }) -join '')) })
+    }
+    $controlEntries.Add(@{ Name = './md5sums'; Type = 'File'; Mode = $fileMode; Bytes = $utf8.GetBytes($md5.ToString()) })
+    foreach ($script in $Spec.Scripts) {
+        $controlEntries.Add(@{ Name = "./$script"; Type = 'File'; Mode = $dirMode; Bytes = (ConvertTo-LfBytes "$releases\linux\$script") })
+    }
+
+    New-ArArchive $Spec.DebPath @(
         @{ Name = 'debian-binary'; Bytes = [Text.Encoding]::ASCII.GetBytes("2.0`n") }
-        @{ Name = 'control.tar.gz'; Bytes = $controlTar }
-        @{ Name = 'data.tar.gz'; Bytes = $dataTar }
+        @{ Name = 'control.tar.gz'; Bytes = (New-TarGz $controlEntries.ToArray()) }
+        @{ Name = 'data.tar.gz'; Bytes = (New-TarGz $entries.ToArray()) }
     )
 }
 
+function New-ServerDeb([string]$PublishDir, [string]$DebArch, [string]$DebPath) {
+    New-Deb @{
+        Package = 'parallel-server'; DebArch = $DebArch; DebPath = $DebPath
+        PublishDir = $PublishDir; AppDir = '/opt/parallel-server'; Executables = @('Parallel.Server')
+        Links = @(@{ Path = 'usr/bin/parallel-server'; Target = '/opt/parallel-server/Parallel.Server' })
+        Extras = @(
+            @{ Path = 'etc/default/parallel-server'; Bytes = (ConvertTo-LfBytes "$releases\linux\parallel-server.default") }
+            @{ Path = 'usr/lib/systemd/system/parallel-server.service'; Bytes = (ConvertTo-LfBytes "$releases\linux\parallel-server.service") }
+        )
+        ConfFiles = @('/etc/default/parallel-server')
+        Scripts = @('postinst', 'prerm', 'postrm')
+        Fields = @"
+Depends: libc6 (>= 2.27), libgcc-s1 | libgcc1, libstdc++6
+Section: net
+Priority: optional
+"@
+        Description = @"
+Parallel video meeting server
+ Self-hosted conference server for the Parallel video meeting apps
+ (Windows, Linux and Android clients). Clients connect over TCP, port 5050
+ by default. Installs the systemd service parallel-server, which starts
+ automatically; options are in /etc/default/parallel-server.
+"@
+    }
+}
+
+function New-ClientDeb([string]$PublishDir, [string]$DebArch, [string]$DebPath) {
+    New-Deb @{
+        Package = 'parallel-client'; DebArch = $DebArch; DebPath = $DebPath
+        PublishDir = $PublishDir; AppDir = '/opt/parallel-client'; Executables = @('Parallel.Client', 'createdump')
+        Links = @(@{ Path = 'usr/bin/parallel-client'; Target = '/opt/parallel-client/Parallel.Client' })
+        Extras = @(
+            @{ Path = 'usr/share/applications/parallel-client.desktop'; Bytes = (ConvertTo-LfBytes "$releases\linux\parallel-client.desktop") }
+            @{ Path = 'usr/share/icons/hicolor/scalable/apps/parallel-client.svg'; Bytes = (ConvertTo-LfBytes "$root\source\Parallel.Client\Resources\AppIcon\appicon.svg") }
+        )
+        # GUI (X11 or XWayland, fonts), audio (PulseAudio/PipeWire), camera and Wayland screen cast (GStreamer).
+        Fields = @"
+Depends: libc6 (>= 2.35), libgcc-s1, libstdc++6, libx11-6, libice6, libsm6, libxext6, libxrandr2, libxfixes3, libfontconfig1, libpulse0, libgstreamer1.0-0, libgstreamer-plugins-base1.0-0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-pipewire
+Recommends: xdg-desktop-portal, pulseaudio-utils, xdg-utils
+Section: video
+Priority: optional
+"@
+        Description = @"
+Parallel video meetings
+ Desktop client for the self-hosted Parallel video meeting server: screen
+ sharing at native resolution, camera, microphone, chat and meeting
+ recording. Joins the same meetings as the Windows and Android apps.
+ On Wayland, screen sharing asks through the system's sharing dialog.
+"@
+    }
+}
 # ---------------------------------------------------------------- packaging
 Write-Host 'Packaging'
 # Replace the previous packages (any version); readme.md, this script and windows\, linux\, android\ stay.
@@ -264,12 +327,12 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $packages = [Collections.Generic.List[string]]::new()
 foreach ($arch in $windowsArchs) {
-    $clientSetup = Join-Path $releases "parallel-client-$Version-windows-$arch.exe"
+    $clientSetup = Join-Path $releases "parallel-windows-client-$Version-$arch.exe"
     New-Installer -PublishDir "$stage\client-win-$arch" -SetupPath $clientSetup -Product @{
         Name = 'Parallel'; Id = 'Parallel.Client'; Folder = 'Parallel'; Exe = 'Parallel.Client.exe'; Arch = $arch
         Version = $Version; Description = 'Parallel video meetings'; Firewall = $false
     }
-    $serverSetup = Join-Path $releases "parallel-server-$Version-windows-$arch.exe"
+    $serverSetup = Join-Path $releases "parallel-windows-server-$Version-$arch.exe"
     New-Installer -PublishDir "$stage\server-win-$arch" -SetupPath $serverSetup -Product @{
         Name = 'Parallel Server'; Id = 'Parallel.Server'; Folder = 'Parallel Server'; Exe = 'Parallel.Server.exe'; Arch = $arch
         Version = $Version; Description = 'Parallel meeting server'; Firewall = $true
@@ -278,12 +341,14 @@ foreach ($arch in $windowsArchs) {
 }
 
 foreach ($linux in $linuxArchs) {
-    $deb = Join-Path $releases "parallel-server-$Version-linux-$($linux.Deb).deb"
-    New-ServerDeb -PublishDir "$stage\server-$($linux.Rid)" -DebArch $linux.Deb -DebPath $deb
-    $packages.Add($deb)
+    $clientDeb = Join-Path $releases "parallel-linux-client-$Version-$($linux.Deb).deb"
+    New-ClientDeb -PublishDir "$stage\client-$($linux.Rid)" -DebArch $linux.Deb -DebPath $clientDeb
+    $serverDeb = Join-Path $releases "parallel-linux-server-$Version-$($linux.Deb).deb"
+    New-ServerDeb -PublishDir "$stage\server-$($linux.Rid)" -DebArch $linux.Deb -DebPath $serverDeb
+    $packages.Add($clientDeb); $packages.Add($serverDeb)
 }
 
-$apk = Join-Path $releases "parallel-client-$Version-android.apk"
+$apk = Join-Path $releases "parallel-android-client-$Version.apk"
 Copy-Item (Get-ChildItem "$stage\client-android" -Filter '*-Signed.apk' | Select-Object -First 1).FullName $apk
 $packages.Add($apk)
 

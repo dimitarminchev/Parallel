@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Parallel
+GenericName=Video Meetings
+Comment=Self-hosted video meetings: screen sharing, camera, chat and recording
+Exec=parallel-client
+Icon=parallel-client
+Terminal=false
+Categories=Network;VideoConference;AudioVideo;
+Keywords=meeting;video;conference;screen;share;call;
+StartupWMClass=parallel-client

@@ -25,7 +25,7 @@ mono_crash.*
 [Rr]elease/
 # [Rr]eleases/ is intentionally NOT ignored: the releases folder is published.
 # Never commit signing keys/passwords.
-/releases/android/
+#/releases/android/
 x64/
 x86/
 [Ww][Ii][Nn]32/

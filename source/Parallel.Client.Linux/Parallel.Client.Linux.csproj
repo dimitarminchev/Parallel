@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The Parallel client for Linux desktops (Ubuntu): an Avalonia UI on top of the same session, networking,
+       media and recording code as the MAUI app, which cannot target Linux. Platform code is in Platform/. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Parallel.Client</RootNamespace>
+    <AssemblyName>Parallel.Client</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Same version as the MAUI client (ApplicationDisplayVersion): release-build reads it from there. -->
+    <Version>1.0</Version>
+    <!-- No libicu dependency; the UI shows no culture-specific text. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <!-- Avalonia 12 draws with SkiaSharp 3.x; the shared media code is compiled against the same version. -->
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
+    <!-- D-Bus, for the screen-cast portal on Wayland (the version Avalonia itself uses). -->
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.94.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Parallel.Shared\Parallel.Shared.csproj" />
+  </ItemGroup>
+
+  <!-- Shared with the MAUI client: everything except its pages, views and platform code. -->
+  <ItemGroup>
+    <Compile Include="..\Parallel.Client\Audio\IAudioEngine.cs" Link="Shared\Audio\IAudioEngine.cs" />
+    <Compile Include="..\Parallel.Client\Capture\CaptureInterfaces.cs" Link="Shared\Capture\CaptureInterfaces.cs" />
+    <Compile Include="..\Parallel.Client\Capture\MediaPlatform.cs" Link="Shared\Capture\MediaPlatform.cs" />
+    <Compile Include="..\Parallel.Client\Media\*.cs" Link="Shared\Media\%(Filename)%(Extension)" />
+    <Compile Include="..\Parallel.Client\Networking\*.cs" Link="Shared\Networking\%(Filename)%(Extension)" />
+    <Compile Include="..\Parallel.Client\Recording\*.cs" Link="Shared\Recording\%(Filename)%(Extension)" />
+    <Compile Include="..\Parallel.Client\Session\*.cs" Link="Shared\Session\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- Icons: the MAUI client's SVGs (single path/circle/rect shapes, drawn as vector geometry) and the logo. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\Parallel.Client\Resources\Images\*.svg" Link="Assets\%(Filename)%(Extension)" LogicalName="%(Filename)%(Extension)" />
+    <AvaloniaResource Include="..\..\images\logo.png" Link="Assets\logo.png" />
+  </ItemGroup>
+
+</Project>

@@ -4,26 +4,26 @@ Parallel is a self-hosted video meeting app. One computer runs the **server**. E
 
 | File | What it is | Runs on |
 |---|---|---|
-| `parallel-client-1.0-windows-x64.exe` | Client installer | Windows 10 (1809) or later, Intel/AMD 64-bit |
-| `parallel-client-1.0-windows-arm64.exe` | Client installer | Windows 11 on ARM (Snapdragon and other ARM64 PCs) |
-| `parallel-client-1.0-android.apk` | Client app | Android 8.0 or later |
-| `parallel-server-1.0-windows-x64.exe` | Server installer | Windows 10 (1809) or later, Intel/AMD 64-bit |
-| `parallel-server-1.0-windows-arm64.exe` | Server installer | Windows 11 on ARM |
-| `parallel-server-1.0-linux-amd64.deb` | Server package | Ubuntu 20.04 or later (or Debian 11+), Intel/AMD 64-bit |
-| `parallel-server-1.0-linux-arm64.deb` | Server package | Ubuntu 20.04 or later (or Debian 11+), ARM64, e.g. Raspberry Pi 4/5 with a 64-bit OS |
+| `parallel-windows-client-1.0-x64.exe` | Client installer | Windows 10 (1809) or later, Intel/AMD 64-bit |
+| `parallel-windows-client-1.0-arm64.exe` | Client installer | Windows 11 on ARM (Snapdragon and other ARM64 PCs) |
+| `parallel-linux-client-1.0-amd64.deb` | Client package | Ubuntu 22.04 or later (or Debian 12+), Intel/AMD 64-bit |
+| `parallel-linux-client-1.0-arm64.deb` | Client package | Ubuntu 22.04 or later (or Debian 12+), ARM64 |
+| `parallel-android-client-1.0.apk` | Client app | Android 8.0 or later |
+| `parallel-windows-server-1.0-x64.exe` | Server installer | Windows 10 (1809) or later, Intel/AMD 64-bit |
+| `parallel-windows-server-1.0-arm64.exe` | Server installer | Windows 11 on ARM |
+| `parallel-linux-server-1.0-amd64.deb` | Server package | Ubuntu 20.04 or later (or Debian 11+), Intel/AMD 64-bit |
+| `parallel-linux-server-1.0-arm64.deb` | Server package | Ubuntu 20.04 or later (or Debian 11+), ARM64, e.g. Raspberry Pi 4/5 with a 64-bit OS |
 | `SHA256SUMS.txt` | Checksums for checking the downloads | |
 
-File names follow `parallel-<app>-<version>-<system>-<processor>`.
+File names follow `parallel-<system>-<app>-<version>-<processor>`. The Android APK runs on every processor, so it has no processor part.
 
 All packages are self-contained: no .NET or other runtime needs to be installed first.
-
-There is no Linux client yet. On a Linux PC, use the server package; join meetings from Windows or Android.
 
 ## Quick start
 
 1. Install the **server** on one machine that stays on during meetings: a Windows PC or an Ubuntu machine.
 2. Note the server's address: its LAN IP (for example `192.168.1.20`), port `5050`.
-3. Install the **client** on each Windows PC or Android phone. Enter the server address, your name and a
+3. Install the **client** on each Windows PC, Ubuntu PC or Android phone. Enter the server address, your name and a
    room name, then click **Join meeting**. Everyone who enters the same room name is in the same meeting.
 
 All devices must be on the same network (the same Wi-Fi or LAN) unless the server's port is reachable
@@ -39,8 +39,8 @@ and Setup refuses an arm64 package on an x64 PC.
 
 ### Install
 
-1. Run `parallel-client-1.0-windows-<x64|arm64>.exe` (client) or
-   `parallel-server-1.0-windows-<x64|arm64>.exe` (server).
+1. Run `parallel-windows-client-1.0-<x64|arm64>.exe` (client) or
+   `parallel-windows-server-1.0-<x64|arm64>.exe` (server).
 2. The installers are not code-signed, so Windows SmartScreen may show "Windows protected your PC".
    Click **More info**, then **Run anyway**.
 3. Setup installs for the current user, so no administrator rights are needed. It goes to
@@ -83,7 +83,7 @@ Check the processor type with `dpkg --print-architecture` (`amd64` or `arm64`), 
 package:
 
 ```bash
-sudo apt install ./parallel-server-1.0-linux-amd64.deb
+sudo apt install ./parallel-linux-server-1.0-amd64.deb
 ```
 
 The server starts straight away as the systemd service `parallel-server`, and again at every boot. It runs
@@ -121,12 +121,39 @@ Install the newer `.deb` the same way; it replaces the old version and restarts 
 To uninstall: `sudo apt remove parallel-server`. `sudo apt purge parallel-server` also deletes
 `/etc/default/parallel-server`.
 
+## Linux (Ubuntu) client
+
+### Install
+
+Check the processor type with `dpkg --print-architecture` (`amd64` or `arm64`), then:
+
+```bash
+sudo apt install ./parallel-linux-client-1.0-amd64.deb
+```
+
+`apt` also installs what the client needs: PulseAudio client libraries, GStreamer (camera and Wayland screen
+sharing) and the X11 libraries. Start **Parallel** from the app menu, or run `parallel-client`. The program is
+installed in `/opt/parallel-client`.
+
+### Use
+
+- Works on the standard Ubuntu desktop with either Wayland (the default) or X11 ("Ubuntu on Xorg").
+- **Screen sharing on Wayland:** the system's own dialog asks which screen or window to share, every time you
+  start sharing. On X11 the client lists the monitors itself.
+- Camera: any webcam that Linux supports (V4L2). If it does not appear, check that your user is in the
+  `video` group.
+- Settings are kept in `~/.config/parallel/settings.json`; recordings go to `~/Videos/Parallel Recordings`.
+- Problems: run `PARALLEL_DEBUG=1 parallel-client` in a terminal to see a log.
+
+To update, install the newer `.deb` the same way. To uninstall: `sudo apt remove parallel-client`
+(your settings and recordings are kept).
+
 ## Android client
 
 ### Install
 
 1. Copy the APK to the phone (USB, email, cloud drive), or install from a PC with
-   `adb install parallel-client-1.0-android.apk`.
+   `adb install parallel-android-client-1.0.apk`.
 2. Open the APK on the phone. If asked, allow your file manager or browser to **install unknown apps**.
 3. Google Play Protect may say the app is from an unknown developer. Tap **More details → Install anyway**.
 4. If a development build of Parallel is already on the phone, uninstall it first. A build signed with a
@@ -157,7 +184,7 @@ To uninstall: `sudo apt remove parallel-server`. `sudo apt purge parallel-server
 Compare the result with the matching line in `SHA256SUMS.txt`:
 
 ```powershell
-Get-FileHash .\parallel-client-1.0-windows-x64.exe -Algorithm SHA256   # Windows
+Get-FileHash .\parallel-windows-client-1.0-x64.exe -Algorithm SHA256   # Windows
 ```
 
 ```bash
@@ -172,7 +199,7 @@ releases/
 ├── build-releases.ps1                    builds every package into this folder
 ├── readme.md                             this file
 ├── windows/                              Setup scripts packed into each Windows installer (install, uninstall, silent /Q mode)
-├── linux/                                systemd unit, default options and maintainer scripts packed into each .deb
+├── linux/                                server: systemd unit, default options, maintainer scripts; client: desktop entry
 └── android/                              APK signing key and its password file (private, see below)
 ```
 
@@ -184,7 +211,7 @@ pwsh -File .\releases\build-releases.ps1                # version from the clien
 pwsh -File .\releases\build-releases.ps1 -Version 1.1
 ```
 
-The script publishes the server and the client for each target and builds the Windows installers with
+The script publishes the server and the clients (MAUI for Windows and Android, Avalonia for Linux) for each target and builds the Windows installers with
 IExpress (part of Windows). It writes the `.deb` packages directly, so no Linux machine is needed. It then
 replaces every `.exe`, `.deb` and `.apk` in this folder and `SHA256SUMS.txt`. When you release a new version,
 also raise `ApplicationDisplayVersion` and `ApplicationVersion` in the client project, so phones accept the

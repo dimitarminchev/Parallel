@@ -11,12 +11,12 @@ public partial class ProjectStructureTests
     private static partial Regex SolutionProject();
 
     [Fact]
-    public void Solution_contains_exactly_the_four_projects_and_they_exist()
+    public void Solution_contains_exactly_the_five_projects_and_they_exist()
     {
         var projects = SolutionProject().Matches(File.ReadAllText(Repo.Path("Parallel.sln")))
             .ToDictionary(m => m.Groups["name"].Value, m => m.Groups["path"].Value);
 
-        Assert.Equal(["Parallel.Client", "Parallel.Server", "Parallel.Shared", "Parallel.Tests"], projects.Keys.Order());
+        Assert.Equal(["Parallel.Client", "Parallel.Client.Linux", "Parallel.Server", "Parallel.Shared", "Parallel.Tests"], projects.Keys.Order());
         foreach (var path in projects.Values)
             Assert.True(File.Exists(Repo.Path(path)), $"{path} is missing");
     }
@@ -89,6 +89,73 @@ public partial class ProjectStructureTests
         }
     }
 
+    private static XDocument LinuxClientProject() =>
+        XDocument.Load(Repo.Path("source", "Parallel.Client.Linux", "Parallel.Client.Linux.csproj"));
+
+    [Fact]
+    public void Linux_client_is_a_portable_desktop_app_with_the_same_name_and_version()
+    {
+        var linux = LinuxClientProject();
+        Assert.Equal("net10.0", linux.Descendants("TargetFramework").Single().Value);
+        Assert.Equal("Parallel.Client", linux.Descendants("AssemblyName").Single().Value);   // the .deb starts /opt/parallel-client/Parallel.Client
+        var maui = XDocument.Load(Repo.Path("source", "Parallel.Client", "Parallel.Client.csproj"));
+        Assert.Equal(maui.Descendants("ApplicationDisplayVersion").First().Value, linux.Descendants("Version").Single().Value);
+        Assert.Contains(linux.Descendants("PackageReference"), r => r.Attribute("Include")!.Value == "Avalonia.Desktop");
+    }
+
+    [Fact]
+    public void Shared_client_files_compiled_into_the_linux_client_exist_and_do_not_use_maui()
+    {
+        string folder = Repo.Path("source", "Parallel.Client.Linux");
+        var patterns = LinuxClientProject().Descendants("Compile").Select(c => c.Attribute("Include")!.Value).ToList();
+        Assert.NotEmpty(patterns);
+        foreach (var pattern in patterns)
+        {
+            string full = Path.GetFullPath(Path.Combine(folder, pattern));
+            var files = Path.GetFileName(full).Contains('*')
+                ? Directory.EnumerateFiles(Path.GetDirectoryName(full)!, Path.GetFileName(full)).ToList()
+                : [full];
+            Assert.NotEmpty(files);
+            foreach (var file in files)
+            {
+                Assert.True(File.Exists(file), $"{file} is missing");
+                Assert.DoesNotContain("Microsoft.Maui", File.ReadAllText(file));
+            }
+        }
+    }
+
+    [GeneratedRegex(@"""(?<name>(ic|st)_[a-z_]+)""")]
+    private static partial Regex LinuxIconReference();
+
+    [Fact]
+    public void Every_icon_used_by_the_linux_client_has_an_svg()
+    {
+        string images = Repo.Path("source", "Parallel.Client", "Resources", "Images");
+        var used = Directory.EnumerateFiles(Repo.Path("source", "Parallel.Client.Linux"), "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
+                     && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
+            .SelectMany(f => LinuxIconReference().Matches(File.ReadAllText(f)).Select(m => m.Groups["name"].Value))
+            .ToHashSet();
+
+        Assert.NotEmpty(used);
+        foreach (var icon in used)
+            Assert.True(File.Exists(Path.Combine(images, icon + ".svg")), $"{icon}.svg is missing");
+    }
+
+    [Fact]
+    public void Desktop_entry_launches_the_installed_client()
+    {
+        string entry = File.ReadAllText(Repo.Path("releases", "linux", "parallel-client.desktop"));
+        Assert.DoesNotContain('\r', entry);
+        Assert.StartsWith("[Desktop Entry]\n", entry);
+        Assert.Contains("\nType=Application\n", entry);
+        Assert.Contains("\nExec=parallel-client\n", entry);
+        Assert.Contains("\nIcon=parallel-client\n", entry);
+        Assert.Contains("\nStartupWMClass=parallel-client", entry);
+        // Program.cs sets the X11 WM_CLASS the entry matches, so the dock groups the window under this launcher.
+        Assert.Contains("WmClass = \"parallel-client\"", File.ReadAllText(Repo.Path("source", "Parallel.Client.Linux", "Program.cs")));
+    }
+
     [Fact]
     public void Android_signing_keys_are_not_committed()
     {
@@ -100,6 +167,7 @@ public partial class ProjectStructureTests
     [InlineData("windows/install.cmd")]
     [InlineData("windows/install.ps1")]
     [InlineData("windows/uninstall.ps1")]
+    [InlineData("linux/parallel-client.desktop")]
     [InlineData("linux/parallel-server.service")]
     [InlineData("linux/parallel-server.default")]
     [InlineData("linux/postinst")]
@@ -146,7 +214,7 @@ public partial class ProjectStructureTests
         string script = File.ReadAllText(Repo.Path("releases", "build-releases.ps1"));
         Assert.StartsWith("#Requires -Version 7.4", script);
         Assert.Contains("ApplicationDisplayVersion", script);
-        foreach (var project in new[] { "Parallel.Client", "Parallel.Server" })
+        foreach (var project in new[] { "Parallel.Client", "Parallel.Client.Linux", "Parallel.Server" })
         {
             Assert.Contains($"publish source/{project} ", script);
             Assert.True(File.Exists(Repo.Path("source", project, project + ".csproj")), project);

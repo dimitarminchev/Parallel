@@ -21,9 +21,9 @@ namespace Parallel.Client.Session;
 public sealed class MeetingSession : INotifyPropertyChanged, IAsyncDisposable
 {
     /// <summary>Tiles per page without a screen share (desktop 3x3, phone 2x2).</summary>
-    public static int GridPageSize { get; } = DeviceInfo.Idiom == DeviceIdiom.Phone ? 4 : 9;
+    public static int GridPageSize => ClientPlatform.IsPhone ? 4 : 9;
     /// <summary>Tiles per page next to a screen share.</summary>
-    public static int StripPageSize { get; } = DeviceInfo.Idiom == DeviceIdiom.Phone ? 3 : 5;
+    public static int StripPageSize => ClientPlatform.IsPhone ? 3 : 5;
 
     private readonly ClientSettings _settings;
     private readonly ConferenceClient _client;
@@ -32,7 +32,7 @@ public sealed class MeetingSession : INotifyPropertyChanged, IAsyncDisposable
     private readonly ScreenEncoder _screenEncoder = new();
     private readonly ConcurrentDictionary<int, Participant> _byId = new();
     private readonly List<int> _order = new();   // remote ids, most recent speakers first, UI thread only
-    private readonly IDispatcher _dispatcher;
+    private readonly IUiDispatcher _dispatcher;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
 
     private MediaFlags _localFlags;
@@ -43,7 +43,7 @@ public sealed class MeetingSession : INotifyPropertyChanged, IAsyncDisposable
     private Thread? _screenThread;
     private MeetingRecorder? _recorder;
     private int _vadHangover;
-    private IDispatcherTimer? _statsTimer;
+    private Timer? _statsTimer;
     private string _statsText = "";
 
     // Camera encode state (camera callback thread).
@@ -57,7 +57,7 @@ public sealed class MeetingSession : INotifyPropertyChanged, IAsyncDisposable
     private long _screenBytes, _screenFrames, _cameraBytes;
     private int _screenWidth, _screenHeight;
 
-    private MeetingSession(ClientSettings settings, ConferenceClient client, WelcomeMessage welcome, IDispatcher dispatcher)
+    private MeetingSession(ClientSettings settings, ConferenceClient client, WelcomeMessage welcome, IUiDispatcher dispatcher)
     {
         _settings = settings;
         _client = client;
@@ -104,7 +104,7 @@ public sealed class MeetingSession : INotifyPropertyChanged, IAsyncDisposable
         RefreshLayout();
     }
 
-    public static async Task<MeetingSession> JoinAsync(ClientSettings settings, IDispatcher dispatcher, CancellationToken ct)
+    public static async Task<MeetingSession> JoinAsync(ClientSettings settings, IUiDispatcher dispatcher, CancellationToken ct)
     {
         var client = new ConferenceClient();
         try
@@ -165,15 +165,13 @@ public sealed class MeetingSession : INotifyPropertyChanged, IAsyncDisposable
         try { _audio.StartPlayback(); }
         catch (Exception ex) { Debug.WriteLine($"Audio output unavailable: {ex.Message}"); }
 
-        _statsTimer = _dispatcher.CreateTimer();
-        _statsTimer.Interval = TimeSpan.FromSeconds(1);
-        _statsTimer.Tick += (_, _) => UpdateStats();
-        _statsTimer.Start();
+        var second = TimeSpan.FromSeconds(1);
+        _statsTimer = new Timer(_ => Ui(UpdateStats), null, second, second);
     }
 
     public async ValueTask DisposeAsync()
     {
-        _statsTimer?.Stop();
+        _statsTimer?.Dispose();
         StopScreenShare(sendState: false);
         await StopRecordingAsync(sendState: false);
         await _camera.DisposeAsync();
@@ -573,7 +571,7 @@ public sealed class MeetingSession : INotifyPropertyChanged, IAsyncDisposable
         StatsText = string.Join("   |   ", parts);
     }
 
-    private void Ui(Action action) => _dispatcher.Dispatch(action);
+    private void Ui(Action action) => _dispatcher.Post(action);
 
     private void OnPropertyChanged([CallerMemberName] string? name = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
